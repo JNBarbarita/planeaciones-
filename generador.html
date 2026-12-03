@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generador de planeaciones</title>
+<style>
+:root{--bg:#f5f7f6;--card:#fff;--ink:#1d2b29;--mute:#5d6f6c;--line:#d3dcda;--acc:#1f6f6b;--acc-ink:#fff;--soft:#e4f0ee}
+@media (prefers-color-scheme:dark){:root{--bg:#141b1a;--card:#1c2625;--ink:#e6efed;--mute:#9db1ae;--line:#33423f;--acc:#5fb8b1;--acc-ink:#0f1a19;--soft:#233431}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Georgia,"Times New Roman",serif}
+main{max-width:720px;margin:0 auto;padding:20px 16px 56px}
+h1{font-size:1.6rem;line-height:1.2;margin:8px 0 4px}
+.sub{color:var(--mute);margin:0 0 20px;font-size:.95rem}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+h2{font-size:1.1rem;margin:0 0 12px}
+label{display:block;font-weight:bold;font-size:.9rem;margin:12px 0 4px}
+input,select,textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:9px 10px}
+textarea{min-height:76px;resize:vertical}
+.hint{color:var(--mute);font-size:.85rem;margin:2px 0 0}
+details{border-top:1px solid var(--line);padding:8px 0}
+summary{cursor:pointer;font-weight:bold;padding:6px 0}
+.cont{display:flex;gap:10px;align-items:flex-start;padding:6px 0}
+.cont input,.pda input{width:auto;margin-top:5px;flex:none}
+.cont span{font-size:.93rem}
+.pdas{margin:0 0 8px 28px;padding-left:12px;border-left:3px solid var(--soft)}
+.pda{display:flex;gap:8px;align-items:flex-start;font-size:.86rem;font-weight:normal;margin:0;color:var(--mute);padding:3px 0}
+button,a.btn{font:inherit;font-weight:bold;background:var(--acc);color:var(--acc-ink);border:0;border-radius:8px;padding:11px 16px;cursor:pointer;text-decoration:none;display:inline-block}
+button.sec,a.btn.sec{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+#salida{min-height:260px;font:14px/1.45 ui-monospace,Menlo,monospace}
+#msg{color:var(--acc);font-weight:bold;margin:8px 0 0;min-height:1.4em}
+#cuenta{color:var(--mute);font-size:.9rem;margin:0 0 6px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<h1>Generador de planeaciones</h1>
+<p class="sub">Jardín de Niños “Barbarita Barrera de González” · Ciclo 2026-2027</p>
+
+<section>
+<h2>1. Datos del proyecto</h2>
+<label for="grado">Grado</label>
+<select id="grado"><option value="1">1.º</option><option value="2">2.º</option><option value="3" selected>3.º</option></select>
+<label for="modalidad">Modalidad</label>
+<select id="modalidad">
+<option>Aprendizaje basado en proyectos comunitarios</option>
+<option>Aprendizaje basado en indagación (STEAM)</option>
+<option>Aprendizaje basado en problemas (ABP)</option>
+<option>Aprendizaje servicio (AS)</option>
+</select>
+<label for="proyecto">Nombre del proyecto</label>
+<input id="proyecto" type="text" placeholder="Escribe el nombre del proyecto">
+<label for="periodo">Periodo de tiempo</label>
+<input id="periodo" type="text" placeholder="Ej. del 8 al 19 de febrero">
+<label for="situacion">Problemática o situación de la comunidad (opcional)</label>
+<textarea id="situacion"></textarea>
+<label for="momentos">Momentos de la modalidad (opcional)</label>
+<textarea id="momentos" placeholder="Escribe los nombres de tus 5 momentos, uno por línea. Si lo dejas vacío, Claude usará los del Cuadernillo."></textarea>
+</section>
+
+<section>
+<h2>2. Contenidos y PDA</h2>
+<p class="hint" style="margin-top:0">Marca los contenidos. Aparecen los PDA del grado elegido; quita los que no vas a trabajar.</p>
+<p id="cuenta"></p>
+<div id="catalogo"></div>
+</section>
+
+<section>
+<h2>3. Texto para Claude</h2>
+<div class="row" style="margin-top:0">
+<button id="generar">Generar texto</button>
+</div>
+<label for="salida">Texto listo para pegar</label>
+<textarea id="salida" readonly placeholder="Aquí aparecerá el texto."></textarea>
+<div class="row">
+<button id="copiar" class="sec">Copiar texto</button>
+<a class="btn sec" href="https://claude.ai/new" target="_blank" rel="noopener">Abrir Claude</a>
+</div>
+<p id="msg" role="status"></p>
+<p class="hint">Pega el texto en Claude (basta una cuenta gratis). Cuando te entregue la planeación, revísala y pásala al formato.</p>
+</section>
+</main>
+
+<script src="catalogo.js"></script>
+<script>
+(function(){
+var CAT = window.CATALOGO || {};
+var $ = function(id){return document.getElementById(id)};
+var marcados = {};            // clave "campo|i" -> true
+
+function el(tag, props, kids){
+  var e = document.createElement(tag);
+  Object.keys(props||{}).forEach(function(k){ if(k==='text') e.textContent=props[k]; else e[k]=props[k]; });
+  (kids||[]).forEach(function(c){ e.appendChild(c); });
+  return e;
+}
+
+function actualizarCuenta(){
+  var n = document.querySelectorAll('.cont input:checked').length;
+  var p = document.querySelectorAll('.pda input:checked').length;
+  $('cuenta').textContent = n + ' contenido(s) y ' + p + ' PDA seleccionados';
+}
+
+function pintar(){
+  var grado = $('grado').value;
+  var cont = $('catalogo');
+  cont.textContent = '';
+  if(!Object.keys(CAT).length){
+    cont.appendChild(el('p',{text:'No se encontró catalogo.js. Esta página debe estar en la misma carpeta que catalogo.js.'}));
+    return;
+  }
+  Object.keys(CAT).forEach(function(campo){
+    var det = el('details');
+    det.appendChild(el('summary',{text:campo}));
+    CAT[campo].forEach(function(c, i){
+      var pdas = (c.pda && c.pda[grado]) || [];
+      var clave = campo + '|' + i;
+      var cb = el('input',{type:'checkbox',checked:!!marcados[clave]});
+      var fila = el('label',{className:'cont'},[cb, el('span',{text:c.contenido})]);
+      fila.style.fontWeight = 'normal'; fila.style.margin = '0';
+      var caja = el('div',{className:'pdas'});
+      caja.hidden = !cb.checked;
+      pdas.forEach(function(t){
+        var pc = el('input',{type:'checkbox',checked:true});
+        caja.appendChild(el('label',{className:'pda',style:''},[pc, el('span',{text:t})]));
+      });
+      if(!pdas.length) caja.appendChild(el('p',{className:'hint',text:'Este contenido no tiene PDA en este grado.'}));
+      cb.addEventListener('change', function(){
+        marcados[clave] = cb.checked; caja.hidden = !cb.checked; actualizarCuenta();
+      });
+      caja.addEventListener('change', actualizarCuenta);
+      det.open = det.open || cb.checked;
+      det.appendChild(fila); det.appendChild(caja);
+    });
+    cont.appendChild(det);
+  });
+  actualizarCuenta();
+}
+
+function generar(){
+  var grado = $('grado').value;
+  var proyecto = $('proyecto').value.trim();
+  var lineas = [];
+  var hay = false;
+  document.querySelectorAll('#catalogo details').forEach(function(det){
+    var campo = det.querySelector('summary').textContent;
+    var bloque = [];
+    det.querySelectorAll('.cont').forEach(function(fila){
+      if(!fila.querySelector('input').checked) return;
+      var pdas = [];
+      fila.nextElementSibling.querySelectorAll('.pda').forEach(function(p){
+        if(p.querySelector('input').checked) pdas.push('   - PDA: ' + p.querySelector('span').textContent);
+      });
+      bloque.push('- Contenido: ' + fila.querySelector('span').textContent + (pdas.length ? '\n' + pdas.join('\n') : ''));
+    });
+    if(bloque.length){ hay = true; lineas.push('Campo formativo: ' + campo + '\n' + bloque.join('\n')); }
+  });
+  if(!proyecto || !hay){
+    $('msg').textContent = 'Escribe el nombre del proyecto y marca al menos un contenido.';
+    return;
+  }
+  var momentos = $('momentos').value.trim();
+  var t = [];
+  t.push('Actúa como asesora pedagógica experta en Educación Preescolar y en el Programa de Estudio de la Fase 2 (Programa Sintético, SEP 2024). Redacta la planeación didáctica de un proyecto para el Jardín de Niños “Barbarita Barrera de González”, ciclo 2026-2027.');
+  t.push('DATOS DEL PROYECTO\n- Nombre del proyecto: ' + proyecto +
+    '\n- Grado: ' + grado + '.º de preescolar' +
+    '\n- Modalidad: ' + $('modalidad').value +
+    ($('periodo').value.trim() ? '\n- Periodo de tiempo: ' + $('periodo').value.trim() : '') +
+    ($('situacion').value.trim() ? '\n- Problemática o situación de la comunidad: ' + $('situacion').value.trim() : ''));
+  t.push('CONTENIDOS Y PDA A TRABAJAR (usa solo estos, tal como están escritos)\n' + lineas.join('\n\n'));
+  t.push('INSTRUCCIONES\n' +
+    '1. Organiza la planeación en los 5 momentos de la modalidad indicada, en orden' +
+    (momentos ? ', con estos nombres:\n' + momentos.split('\n').filter(Boolean).map(function(m,i){return '   ' + (i+1) + '. ' + m.trim();}).join('\n')
+              : ', según el Cuadernillo de planeación (momentos por modalidad, p. 69).') + '\n' +
+    '2. En cada momento incluye: propósito breve, actividades con inicio, desarrollo y cierre, organización (grupal, equipos, parejas o individual), materiales, tiempo y evaluación ligada a un PDA.\n' +
+    '3. Diseña actividades creativas, innovadoras y vivenciales, adecuadas a la edad del grupo, con juego, movimiento y uso de lenguajes artísticos, seguras, con materiales accesibles y vinculadas con la comunidad.\n' +
+    '4. Vincula cada actividad con los contenidos y PDA elegidos; no agregues otros.\n' +
+    '5. Deja en blanco el nombre de la educadora y el apartado final (ajustes razonables, programas externos, música, UDEI, actividades de PMC, coevaluación, retroalimentación del directivo y observaciones). El espacio “Programas externos (Actividades de la comunidad)” también lo escribe la maestra.\n' +
+    '6. Entrega el resultado ordenado y listo para copiarlo al formato de planeación 26-27, y sugiere el nombre del archivo con el nombre del proyecto.');
+  $('salida').value = t.join('\n\n');
+  $('msg').textContent = 'Texto listo. Ya puedes copiarlo.';
+}
+
+function copiar(){
+  var s = $('salida');
+  if(!s.value){ $('msg').textContent = 'Primero genera el texto.'; return; }
+  function ok(){ $('msg').textContent = 'Copiado. Pégalo en Claude.'; }
+  function respaldo(){ s.select(); try{ document.execCommand('copy'); ok(); }catch(e){ $('msg').textContent = 'Selecciona el texto y cópialo a mano.'; } }
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(s.value).then(ok, respaldo); } else respaldo();
+}
+
+$('grado').addEventListener('change', pintar);
+$('generar').addEventListener('click', generar);
+$('copiar').addEventListener('click', copiar);
+pintar();
+})();
+</script>
+</body>
+</html>
